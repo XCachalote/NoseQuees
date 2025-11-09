@@ -273,7 +273,9 @@ class OdeXmlUtil
                 // OdeComponentsSyncs
                 $xmlOdeComponents = $xmlOdePagStructure->addChild(self::ODE_XML_TAG_ODE_COMPONENTS);
 
-                foreach ($odePagStructureSync->getOdeComponentsSyncs() as $odeComponentsSync) {
+                // CRITICAL: Use getOdeComponentsSyncsBySessionId() to filter components by current session
+                // This prevents exporting duplicate components from old/stale sessions
+                foreach ($odePagStructureSync->getOdeComponentsSyncsBySessionId() as $odeComponentsSync) {
                     // Generate new id
                     // $newOdeIdeviceId = Util::generateIdCheckUnique($generatedIds);
                     $newOdeIdeviceId = $odeComponentsSync->getOdeIdeviceId();
@@ -1074,7 +1076,8 @@ class OdeXmlUtil
 
         foreach ($odeNavStructureSyncs as $odeNavStructureSync) {
             foreach ($odeNavStructureSync->getOdePagStructureSyncs() as $odePagStructureSync) {
-                foreach ($odePagStructureSync->getOdeComponentsSyncs() as $odeComponentsSync) {
+                // CRITICAL: Filter by session ID to avoid processing components from old sessions
+                foreach ($odePagStructureSync->getOdeComponentsSyncsBySessionId() as $odeComponentsSync) {
                     $htmlView = $odeComponentsSync->getHtmlView() ?? '';
                     if (str_contains($htmlView, Constants::IDEVICE_NODE_LINK_NAME_IN_EXE)) {
                         $odeComponentsSync->replaceOldInternalLinks($fullPathMap);
@@ -1921,8 +1924,26 @@ class OdeXmlUtil
                             $doc = new \DOMDocument();
                             @$doc->loadHTML($html);
                             $xpath = new \DOMXPath($doc);
-                            $src = $xpath->evaluate('//img/@src', $doc); // "/images/image.jpg"
-                            $href = $xpath->evaluate('//a/@href', $doc);
+                            $xpathQueries = [
+                                '//img/@src',
+                                '//a/@href',
+                                '//video/source/@src',
+                                '//audio/source/@src',
+                                '//picture/source/@srcset',
+                                '//picture/img/@src',
+                                '//iframe/@src',
+                                '//track/@src',
+                                '//embed/@src',
+                            ];
+
+                            foreach ($xpathQueries as $query) {
+                                $nodes = $xpath->evaluate($query, $doc);
+                                foreach ($nodes as $node) {
+                                    $srcString = (string) $node->value;
+                                    array_push($srcRoutes, $srcString);
+                                }
+                            }
+
                             if ('scrambled-list' == $nodeIdeviceTextType) {
                                 $scrambleIdeviceElements = self::searchScrambleIdeviceElementsOldElp($xpath, $doc);
 
@@ -1968,16 +1989,6 @@ class OdeXmlUtil
 
                                 // Add a div class wrapper
                                 $odeComponentsSyncHtmlView = '<div class="exe-text-activity">'.$odeComponentsSyncHtmlView.'</div>';
-                            }
-
-                            foreach ($src as $srcValue) {
-                                $srcString = (string) $srcValue->value;
-                                array_push($srcRoutes, $srcString);
-                            }
-
-                            foreach ($href as $hrefValue) {
-                                $hrefString = (string) $hrefValue->value;
-                                array_push($srcRoutes, $hrefString);
                             }
 
                             // In case rubric change class exe-rubric to exe-rubrics
