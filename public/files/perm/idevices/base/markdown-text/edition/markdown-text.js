@@ -67,10 +67,15 @@ var $exeDevice = {
      */
     save: function () {
         this.dataIds = [];
-        const dataElements = this.ideviceBody.querySelectorAll(`[id^="${this.prefix}"]`);
+        const dataElements = this.ideviceBody.querySelectorAll(
+            `[id^="${this.prefix}"]`
+        );
 
         dataElements.forEach((element) => {
-            if (element.nodeName === 'TEXTAREA' || element.nodeName === 'INPUT') {
+            if (
+                element.nodeName === 'TEXTAREA' ||
+                element.nodeName === 'INPUT'
+            ) {
                 this.dataIds.push(element.id);
                 if (element.nodeName === 'TEXTAREA') {
                     this[element.id] = element.value;
@@ -110,7 +115,9 @@ var $exeDevice = {
      * @returns {boolean}
      */
     checkFormValues: function () {
-        const content = this[this.textareaId] ? this[this.textareaId].trim() : '';
+        const content = this[this.textareaId]
+            ? this[this.textareaId].trim()
+            : '';
         if (content === '') {
             eXe.app.alert(_('Please write some text.'));
             return false;
@@ -142,14 +149,16 @@ var $exeDevice = {
      * Restore values that were previously saved.
      */
     loadPreviousValues: function () {
-        const isValid = (val) => val != null && !(typeof val === 'string' && val.trim() === '');
+        const isValid = (val) =>
+            val != null && !(typeof val === 'string' && val.trim() === '');
 
         const data = this.idevicePreviousData || {};
         const defaults = {
             [this.infoInputDurationId]: this.infoDurationInputValue,
             [this.infoInputDurationTextId]: this.infoDurationTextInputValue,
             [this.infoInputParticipantsId]: this.infoParticipantsInputValue,
-            [this.infoInputParticipantsTextId]: this.infoParticipantsTextInputValue,
+            [this.infoInputParticipantsTextId]:
+                this.infoParticipantsTextInputValue,
             [this.feedbakInputId]: this.feedbakInputValue,
             [this.feedbackTextareaId]: this.feedbakInputInstructions,
         };
@@ -170,7 +179,10 @@ var $exeDevice = {
             }
 
             const originalValue = data[key];
-            const hasDefault = Object.prototype.hasOwnProperty.call(defaults, key);
+            const hasDefault = Object.prototype.hasOwnProperty.call(
+                defaults,
+                key
+            );
             let finalValue = '';
 
             if (isValid(originalValue)) {
@@ -183,7 +195,9 @@ var $exeDevice = {
                 element.value = finalValue;
             } else if (element.tagName === 'INPUT') {
                 const useTranslation = isValid(originalValue);
-                const displayValue = useTranslation ? c_(finalValue) : finalValue;
+                const displayValue = useTranslation
+                    ? c_(finalValue)
+                    : finalValue;
                 element.setAttribute('value', displayValue);
                 element.value = displayValue;
             }
@@ -195,7 +209,9 @@ var $exeDevice = {
      */
     setBehaviour: function () {
         this.markdownEditors = new Map();
-        const containers = this.ideviceBody.querySelectorAll('.exe-markdown-editor');
+        const containers = this.ideviceBody.querySelectorAll(
+            '.exe-markdown-editor'
+        );
         containers.forEach((container) => {
             this.setupMarkdownEditor(container);
         });
@@ -289,7 +305,12 @@ var $exeDevice = {
      */
     computeMarkdownHtml: function (value) {
         const content = value || '';
-        if (typeof eXe !== 'undefined' && eXe.app && eXe.app.common && typeof eXe.app.common.markdownToHTML === 'function') {
+        if (
+            typeof eXe !== 'undefined' &&
+            eXe.app &&
+            eXe.app.common &&
+            typeof eXe.app.common.markdownToHTML === 'function'
+        ) {
             return eXe.app.common.markdownToHTML(content);
         }
         const converter = this.getMarkdownConverter();
@@ -322,7 +343,7 @@ var $exeDevice = {
      * @param {string} str
      * @returns {string}
      */
-    escapeHtml: function(str) {
+    escapeHtml: function (str) {
         return String(str)
             .replace(/&/g, '&amp;')
             .replace(/</g, '&lt;')
@@ -382,7 +403,9 @@ var $exeDevice = {
             this.feedbakInputInstructions,
             this.feedbakInputValue
         );
-        feedbackContent += this.createMarkdownEditorHTML(this.feedbackTextareaId);
+        feedbackContent += this.createMarkdownEditorHTML(
+            this.feedbackTextareaId
+        );
         const feedbackFieldset = this.createFieldsetHTML(
             this.feedbackId,
             this.feedbackTitle,
@@ -391,7 +414,10 @@ var $exeDevice = {
         );
 
         let content = `<div class="exe-parent">${infoFieldset}</div>`;
-        content += this.createMarkdownEditorHTML(this.textareaId, this.textareaTitle);
+        content += this.createMarkdownEditorHTML(
+            this.textareaId,
+            this.textareaTitle
+        );
         content += `<div class="exe-parent">${feedbackFieldset}</div>`;
 
         let html = `<div id="${this.editorGroupId}_parent" class="exe-parent">`;
@@ -469,8 +495,12 @@ var $exeDevice = {
      * Plain text input generator.
      */
     createInputHTML: function (id, title, instructions, value, placeholder) {
-        const instructionsSpan = instructions ? `<span class="exe-field-instructions">${instructions}</span>` : '';
-        const placeholderAttrib = placeholder ? `placeholder="${placeholder}"` : '';
+        const instructionsSpan = instructions
+            ? `<span class="exe-field-instructions">${instructions}</span>`
+            : '';
+        const placeholderAttrib = placeholder
+            ? `placeholder="${placeholder}"`
+            : '';
         return `
       <div class="exe-field exe-text-field">
         <label for="${id}">${title}:</label>

@@ -27,7 +27,9 @@ var $markdowntext = {
         const durationTextRaw = data[this.durationTextId] || '';
         const participantsTextRaw = data[this.participantsTextId] || '';
         const durationText = isInExe ? c_(durationTextRaw) : durationTextRaw;
-        const participantsText = isInExe ? c_(participantsTextRaw) : participantsTextRaw;
+        const participantsText = isInExe
+            ? c_(participantsTextRaw)
+            : participantsTextRaw;
 
         let infoContentHTML = '';
         if (data[this.durationId] || data[this.participantsId]) {
@@ -39,19 +41,36 @@ var $markdowntext = {
             );
         }
 
-        let contentHtml = this.extractMarkdownHtml(data, this.mainContentId, this.mainContentHtmlId);
+        let contentHtml = this.extractMarkdownHtml(
+            data,
+            this.mainContentId,
+            this.mainContentHtmlId
+        );
         if (!isInExe && pathMedia) {
-            contentHtml = this.replaceResourceDirectoryPaths(pathMedia, contentHtml);
+            contentHtml = this.replaceResourceDirectoryPaths(
+                pathMedia,
+                contentHtml
+            );
         }
 
-        let feedbackHtml = this.extractMarkdownHtml(data, this.feedbackContentId, this.feedbackContentHtmlId);
+        let feedbackHtml = this.extractMarkdownHtml(
+            data,
+            this.feedbackContentId,
+            this.feedbackContentHtmlId
+        );
         if (!isInExe && pathMedia) {
-            feedbackHtml = this.replaceResourceDirectoryPaths(pathMedia, feedbackHtml);
+            feedbackHtml = this.replaceResourceDirectoryPaths(
+                pathMedia,
+                feedbackHtml
+            );
         }
 
         let buttonFeedbackText = data[this.feedbackTitleId] || '';
         if (feedbackHtml) {
-            buttonFeedbackText = buttonFeedbackText === '' ? this.defaultBtnFeedbackText : buttonFeedbackText;
+            buttonFeedbackText =
+                buttonFeedbackText === ''
+                    ? this.defaultBtnFeedbackText
+                    : buttonFeedbackText;
             if (isInExe) {
                 buttonFeedbackText = c_(buttonFeedbackText);
             }
@@ -62,8 +81,14 @@ var $markdowntext = {
         data[this.mainContentHtmlId] = contentHtml;
         data[this.feedbackContentHtmlId] = feedbackHtml;
 
-        const feedbackContentHTML = feedbackHtml ? this.createFeedbackHTML(buttonFeedbackText, feedbackHtml) : '';
-        const activityContent = infoContentHTML + contentHtml + feedbackContentHTML + '<p class="clearfix"></p>';
+        const feedbackContentHTML = feedbackHtml
+            ? this.createFeedbackHTML(buttonFeedbackText, feedbackHtml)
+            : '';
+        const activityContent =
+            infoContentHTML +
+            contentHtml +
+            feedbackContentHTML +
+            '<p class="clearfix"></p>';
 
         let htmlContent = `<div class="${this.ideviceClass}">`;
         htmlContent += this.createMainContent(activityContent);
@@ -74,7 +99,9 @@ var $markdowntext = {
 
     renderBehaviour(data, accessibility, ideviceId) {
         const $node = $('#' + data.ideviceId);
-        const $btn = $(`#${data.ideviceId} input.feedbackbutton, #${data.ideviceId} input.feedbacktooglebutton`);
+        const $btn = $(
+            `#${data.ideviceId} input.feedbackbutton, #${data.ideviceId} input.feedbacktooglebutton`
+        );
         if ($btn.length !== 1) {
             return;
         }
@@ -90,7 +117,9 @@ var $markdowntext = {
             }
             $markdowntext.working = true;
             const btn = $(event.currentTarget);
-            const feedbackEl = btn.closest('.feedback-button').next('.feedback');
+            const feedbackEl = btn
+                .closest('.feedback-button')
+                .next('.feedback');
 
             if (feedbackEl.is(':visible')) {
                 btn.val(btn.attr('data-text-a'));
@@ -103,11 +132,14 @@ var $markdowntext = {
                     $markdowntext.working = false;
                 });
             }
-            $exeDevices.iDevice.gamification.math.updateLatex('.exe-markdown-template');
+            $exeDevices.iDevice.gamification.math.updateLatex(
+                '.exe-markdown-template'
+            );
         });
 
         const dataString = $node.html() || '';
-        const hasLatex = $exeDevices.iDevice.gamification.math.hasLatex(dataString);
+        const hasLatex =
+            $exeDevices.iDevice.gamification.math.hasLatex(dataString);
         if (!hasLatex) {
             return;
         }
@@ -115,11 +147,13 @@ var $markdowntext = {
         if (!mathjaxLoaded) {
             $exeDevices.iDevice.gamification.math.loadMathJax();
         } else {
-            $exeDevices.iDevice.gamification.math.updateLatex('.exe-markdown-template');
+            $exeDevices.iDevice.gamification.math.updateLatex(
+                '.exe-markdown-template'
+            );
         }
     },
 
-    init(data, accessibility) { },
+    init(data, accessibility) {},
 
     extractMarkdownHtml(data, rawKey, htmlKey) {
         const html = data[htmlKey];
@@ -132,7 +166,12 @@ var $markdowntext = {
 
     convertMarkdownToHtml(content) {
         const value = content || '';
-        if (typeof eXe !== 'undefined' && eXe.app && eXe.app.common && typeof eXe.app.common.markdownToHTML === 'function') {
+        if (
+            typeof eXe !== 'undefined' &&
+            eXe.app &&
+            eXe.app.common &&
+            typeof eXe.app.common.markdownToHTML === 'function'
+        ) {
             return eXe.app.common.markdownToHTML(value);
         }
         if (typeof showdown !== 'undefined') {
@@ -152,7 +191,12 @@ var $markdowntext = {
             </div>`;
     },
 
-    createInfoHTML(durationText, durationValue, participantsText, participantsValue) {
+    createInfoHTML(
+        durationText,
+        durationValue,
+        participantsText,
+        participantsValue
+    ) {
         return `
             <dl>
                 <div class="inline"><dt><span title="${durationText}">${durationText}</span></dt><dd>${durationValue}</dd></div>
@@ -177,7 +221,9 @@ var $markdowntext = {
 
         const parser = new DOMParser();
         const doc = parser.parseFromString(htmlString, 'text/html');
-        doc.querySelectorAll('img[src], video[src], audio[src], a[href]').forEach((el) => {
+        doc.querySelectorAll(
+            'img[src], video[src], audio[src], a[href]'
+        ).forEach((el) => {
             const attr = el.hasAttribute('src') ? 'src' : 'href';
             const val = el.getAttribute(attr).trim();
             if (/^\/?files\//.test(val)) {
