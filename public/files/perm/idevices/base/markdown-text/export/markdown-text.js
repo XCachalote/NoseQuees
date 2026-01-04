@@ -15,7 +15,6 @@ var $markdowntext = {
     feedbackContentId: 'markdownFeedbackTextarea',
     feedbackContentHtmlId: 'markdownFeedbackTextareaHtml',
     defaultBtnFeedbackText: $exe_i18n.showFeedback,
-    converter: null,
 
     renderView(data, accessibility, template, ideviceId, pathMedia) {
         const htmlData = this.getHTMLView(data, pathMedia);
@@ -160,28 +159,18 @@ var $markdowntext = {
         if (html && typeof html === 'string' && html.trim() !== '') {
             return html;
         }
+        // Fallback: if no pre-computed HTML, escape raw content
         const raw = data[rawKey] || '';
-        return this.convertMarkdownToHtml(raw);
+        return this.escapeHtml(raw);
     },
 
-    convertMarkdownToHtml(content) {
-        const value = content || '';
-        if (
-            typeof eXe !== 'undefined' &&
-            eXe.app &&
-            eXe.app.common &&
-            typeof eXe.app.common.markdownToHTML === 'function'
-        ) {
-            return eXe.app.common.markdownToHTML(value);
-        }
-        if (typeof showdown !== 'undefined') {
-            if (!this.converter) {
-                this.converter = new showdown.Converter();
-                this.converter.setOption('noHeaderId', true);
-            }
-            return this.converter.makeHtml(value);
-        }
-        return value;
+    escapeHtml(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
     },
 
     createMainContent(content) {
