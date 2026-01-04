@@ -33,6 +33,7 @@ import { Scorm2004Exporter } from '../exporters/Scorm2004Exporter';
 import { ImsExporter } from '../exporters/ImsExporter';
 import { Epub3Exporter } from '../exporters/Epub3Exporter';
 import { ElpxExporter } from '../exporters/ElpxExporter';
+import { H5pExporter } from '../exporters/H5pExporter';
 import { WebsitePreviewExporter } from '../exporters/WebsitePreviewExporter';
 import type { PreviewOptions, PreviewResult } from '../exporters/WebsitePreviewExporter';
 import { PrintPreviewExporter } from '../exporters/PrintPreviewExporter';
@@ -99,7 +100,17 @@ interface ResourceFetcherLike {
 /**
  * Export format type
  */
-type ExportFormat = 'html5' | 'html5-sp' | 'page' | 'scorm12' | 'scorm2004' | 'ims' | 'epub3' | 'elpx' | 'component';
+type ExportFormat =
+    | 'html5'
+    | 'html5-sp'
+    | 'page'
+    | 'scorm12'
+    | 'scorm2004'
+    | 'ims'
+    | 'epub3'
+    | 'elpx'
+    | 'h5p'
+    | 'component';
 
 /**
  * Create a null-safe resource provider that returns empty results
@@ -207,6 +218,9 @@ export function createExporter(
         case 'elpx':
         case 'elp':
             return new ElpxExporter(document, resources, assets, zip);
+
+        case 'h5p':
+            return new H5pExporter(document, resources, assets, zip);
 
         case 'component':
         case 'block':
@@ -556,6 +570,7 @@ export {
     ImsExporter,
     Epub3Exporter,
     ElpxExporter,
+    H5pExporter,
     WebsitePreviewExporter,
     PrintPreviewExporter,
     ComponentExporter,
@@ -605,6 +620,7 @@ if (typeof window !== 'undefined') {
         ImsExporter,
         Epub3Exporter,
         ElpxExporter,
+        H5pExporter,
         WebsitePreviewExporter,
         PrintPreviewExporter,
         ComponentExporter,

@@ -34,6 +34,7 @@ import {
     ImsExporter as ImsExporterDefault,
     Epub3Exporter as Epub3ExporterDefault,
     ElpxExporter as ElpxExporterDefault,
+    H5pExporter as H5pExporterDefault,
     YjsDocumentAdapter as YjsDocumentAdapterDefault,
     ServerYjsDocumentWrapper as ServerYjsDocumentWrapperDefault,
     type ExportResult,
@@ -90,6 +91,7 @@ export interface ExportSystemDeps {
     ImsExporter: typeof ImsExporterDefault;
     Epub3Exporter: typeof Epub3ExporterDefault;
     ElpxExporter: typeof ElpxExporterDefault;
+    H5pExporter: typeof H5pExporterDefault;
     YjsDocumentAdapter: typeof YjsDocumentAdapterDefault;
     ServerYjsDocumentWrapper: typeof ServerYjsDocumentWrapperDefault;
 }
@@ -149,6 +151,7 @@ const defaultExportSystem: ExportSystemDeps = {
     ImsExporter: ImsExporterDefault,
     Epub3Exporter: Epub3ExporterDefault,
     ElpxExporter: ElpxExporterDefault,
+    H5pExporter: H5pExporterDefault,
     YjsDocumentAdapter: YjsDocumentAdapterDefault,
     ServerYjsDocumentWrapper: ServerYjsDocumentWrapperDefault,
 };
@@ -173,6 +176,7 @@ const EXPORT_FORMATS = [
     { id: 'scorm2004', name: 'SCORM 2004', extension: 'zip', mimeType: 'application/zip' },
     { id: 'ims', name: 'IMS Content Package', extension: 'zip', mimeType: 'application/zip' },
     { id: 'epub3', name: 'EPUB3', extension: 'epub', mimeType: 'application/epub+zip' },
+    { id: 'h5p', name: 'H5P (Experimental)', extension: 'h5p', mimeType: 'application/zip' },
     { id: 'elp', name: 'eXeLearning Project', extension: 'elp', mimeType: 'application/x-exelearning' },
 ];
 
@@ -326,6 +330,7 @@ export function createExportRoutes(deps: ExportDependencies = {}): Elysia {
         ImsExporter,
         Epub3Exporter,
         ElpxExporter,
+        H5pExporter,
         YjsDocumentAdapter,
         ServerYjsDocumentWrapper,
     } = exportSystem;
@@ -486,6 +491,9 @@ export function createExportRoutes(deps: ExportDependencies = {}): Elysia {
                 case 'elp':
                 case 'elpx':
                     exporter = new ElpxExporter(document, resources, assets, zip);
+                    break;
+                case 'h5p':
+                    exporter = new H5pExporter(document, resources, assets, zip);
                     break;
                 default:
                     return { success: false, error: `Unsupported export format: ${exportType}` };
