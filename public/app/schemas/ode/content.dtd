@@ -47,7 +47,7 @@
     Each odeNavStructure represents a single page.
     Pages can have parent-child relationships via odeParentPageId.
 -->
-<!ELEMENT odeNavStructures (odeNavStructure+)>
+<!ELEMENT odeNavStructures (odeNavStructure*)>
 <!ELEMENT odeNavStructure (odePageId, odeParentPageId, pageName, odeNavStructureOrder, odeNavStructureProperties?, odePagStructures?)>
 
 <!-- Page identification -->
@@ -88,7 +88,7 @@
     Common iDevice types include:
     - text, form, matching, sort, classify, guess, checklist
     - crossword, image-gallery, magnifier, casestudy
-    - external-website, attached-files, etc.
+    - external-website, casestudy, etc.
 -->
 <!ELEMENT odeComponents (odeComponent*)>
 <!ELEMENT odeComponent (odePageId, odeBlockId, odeIdeviceId, odeIdeviceTypeName, htmlView?, jsonProperties?, odeComponentsOrder, odeComponentsProperties?)>
