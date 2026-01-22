@@ -1970,7 +1970,12 @@ class YjsProjectBridge {
     if (!this.documentManager) {
       throw new Error('[YjsProjectBridge] Not initialized');
     }
-    return this.documentManager.getAssets();
+    const assetsMap = this.documentManager.getAssets();
+    console.log('[YjsProjectBridge DEBUG] getAssetsMap:', {
+      initialized: !!this.documentManager,
+      mapSize: assetsMap?.size || 0
+    });
+    return assetsMap;
   }
 
   /**
