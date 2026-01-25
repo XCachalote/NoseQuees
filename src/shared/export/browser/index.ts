@@ -6,7 +6,7 @@
  * Yjs documents, IndexedDB asset cache, and fetch-based resource loading.
  *
  * Bundle this file for browser use:
- *   bun build src/shared/export/browser/index.ts --outfile public/app/yjs/exporters.bundle.js --target browser
+ *   bun run bundle:exporters (outputs to public/app/yjs/exporters.bundle.js)
  *
  * Usage in browser:
  * ```javascript
@@ -37,6 +37,7 @@ import type { PreviewOptions, PreviewResult } from '../exporters/WebsitePreviewE
 import { PrintPreviewExporter } from '../exporters/PrintPreviewExporter';
 import type { PrintPreviewOptions, PrintPreviewResult } from '../exporters/PrintPreviewExporter';
 import { ComponentExporter } from '../exporters/ComponentExporter';
+import { PageElpxExporter } from '../exporters/PageElpxExporter';
 
 // Import renderers
 import { IdeviceRenderer } from '../renderers/IdeviceRenderer';
@@ -123,6 +124,7 @@ function createNullResourceProvider() {
         fetchLibraryFiles: async () => new Map<string, Uint8Array>(),
         fetchLibraryDirectory: async () => new Map<string, Uint8Array>(),
         fetchSchemas: async () => new Map<string, Uint8Array>(),
+        fetchContentCss: async () => new Map<string, Uint8Array>(),
         normalizeIdeviceType: (type: string) => type.toLowerCase().replace(/idevice$/i, '') || 'text',
     };
 }
@@ -219,6 +221,9 @@ export function createExporter(
 
         case 'h5p':
             return new H5pExporter(document, resources, assets, zip);
+        case 'pageelpx':
+        case 'pageelp':
+            return new PageElpxExporter(document, resources, assets, zip);
 
         case 'component':
         case 'block':
@@ -560,6 +565,7 @@ export {
     H5pExporter,
     PrintPreviewExporter,
     ComponentExporter,
+    PageElpxExporter,
     // Renderers
     IdeviceRenderer,
     PageRenderer,
@@ -605,6 +611,7 @@ if (typeof window !== 'undefined') {
         H5pExporter,
         PrintPreviewExporter,
         ComponentExporter,
+        PageElpxExporter,
         // Renderers
         IdeviceRenderer,
         PageRenderer,

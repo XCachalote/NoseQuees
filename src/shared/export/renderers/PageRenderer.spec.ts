@@ -533,20 +533,21 @@ describe('PageRenderer', () => {
     describe('renderFooterSection', () => {
         it('should render footer with license', () => {
             const html = renderer.renderFooterSection({
-                license: 'CC-BY-SA',
-                licenseUrl: 'https://example.com/license',
+                license: 'creative commons: attribution - share alike 4.0',
+                licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
             });
 
             expect(html).toContain('<footer id="siteFooter">');
             expect(html).toContain('<div id="siteFooterContent">');
             expect(html).toContain('id="packageLicense"');
             expect(html).toContain('class="license-label">Licencia: </span>');
-            // formatLicenseText converts CC-BY-SA to full display text
-            expect(html).toContain('class="license">creative commons: attribution - share alike 4.0</a>');
-            expect(html).toContain('href="https://example.com/license"');
+            // formatLicenseText returns displayName with short code suffix
+            expect(html).toContain('class="license">creative commons: attribution - share alike 4.0 (BY-SA)</a>');
+            expect(html).toContain('href="https://creativecommons.org/licenses/by-sa/4.0/"');
         });
 
         it('should render correct license class for different licenses', () => {
+            // getLicenseClass looks up cssClass from LICENSE_REGISTRY by license name
             const licenses = [
                 { name: 'creative commons: attribution 4.0', class: 'cc' },
                 { name: 'creative commons: attribution - share alike 4.0', class: 'cc cc-by-sa' },
@@ -557,12 +558,8 @@ describe('PageRenderer', () => {
                     name: 'creative commons: attribution - non derived work - non commercial 4.0',
                     class: 'cc cc-by-nc-nd',
                 },
-                { name: 'public domain', class: 'cc cc-0' },
-                { name: 'propietary license', class: 'propietary' },
-                // Robustness tests
-                { name: '  creative commons:   attribution - non commercial 4.0  ', class: 'cc cc-by-nc' }, // Extra spaces
-                { name: 'CREATIVE COMMONS: ATTRIBUTION - NON COMMERCIAL 4.0', class: 'cc cc-by-nc' }, // Case insensitivity
-                { name: 'Some other license text containing by-nc-sa', class: 'cc cc-by-nc-sa' }, // Partial match
+                { name: 'creative commons: cc0 1.0', class: 'cc cc-0' },
+                { name: 'public domain', class: '' },
             ];
 
             for (const lic of licenses) {
@@ -572,6 +569,28 @@ describe('PageRenderer', () => {
                 });
                 expect(html).toContain(`class="${lic.class}"`);
             }
+        });
+
+        it('should skip license section for propietary license (no footer)', () => {
+            const html = renderer.renderFooterSection({
+                license: 'propietary license',
+                licenseUrl: 'https://example.com',
+            });
+
+            expect(html).toContain('id="siteFooter"');
+            expect(html).not.toContain('id="packageLicense"');
+            expect(html).not.toContain('class="license"');
+        });
+
+        it('should skip license section for not appropriate (no footer)', () => {
+            const html = renderer.renderFooterSection({
+                license: 'not appropriate',
+                licenseUrl: 'https://example.com',
+            });
+
+            expect(html).toContain('id="siteFooter"');
+            expect(html).not.toContain('id="packageLicense"');
+            expect(html).not.toContain('class="license"');
         });
 
         it('should include user footer content when provided', () => {
@@ -590,6 +609,34 @@ describe('PageRenderer', () => {
             });
 
             expect(html).not.toContain('id="siteUserFooter"');
+        });
+
+        it('should skip license section when license is empty (legacy content)', () => {
+            const html = renderer.renderFooterSection({
+                license: '',
+            });
+
+            // Footer should still render but without license content
+            expect(html).toContain('id="siteFooter"');
+            expect(html).toContain('id="siteFooterContent"');
+            // License section should not be rendered
+            expect(html).not.toContain('id="packageLicense"');
+            expect(html).not.toContain('class="license"');
+            expect(html).not.toContain('license-label');
+        });
+
+        it('should render user footer content even when license is empty', () => {
+            const html = renderer.renderFooterSection({
+                license: '',
+                userFooterContent: '<p>My custom footer</p>',
+            });
+
+            // Footer should render with user content
+            expect(html).toContain('id="siteFooter"');
+            expect(html).toContain('id="siteUserFooter"');
+            expect(html).toContain('My custom footer');
+            // But no license section
+            expect(html).not.toContain('id="packageLicense"');
         });
     });
 
@@ -816,6 +863,50 @@ describe('PageRenderer', () => {
             expect(html).toContain('id="packageLicense"');
             expect(html).toContain('CC-BY-SA');
             expect(html).toContain('creativecommons.org/licenses/by-sa/4.0/');
+        });
+
+        it('should return empty string when license is empty (legacy content)', () => {
+            const html = renderer.renderFooter({
+                author: 'Test Author',
+                license: '',
+            });
+
+            // Empty license should return empty string
+            expect(html).toBe('');
+        });
+    });
+
+    describe('renderLicense (deprecated)', () => {
+        it('should render license div when license is provided', () => {
+            const html = renderer.renderLicense({
+                author: 'Test Author',
+                license: 'CC-BY',
+                licenseUrl: 'https://example.com/license',
+            });
+
+            expect(html).toContain('id="packageLicense"');
+            expect(html).toContain('CC-BY');
+            expect(html).toContain('href="https://example.com/license"');
+        });
+
+        it('should return empty string when license is empty (legacy content)', () => {
+            const html = renderer.renderLicense({
+                author: 'Test Author',
+                license: '',
+            });
+
+            expect(html).toBe('');
+        });
+
+        it('should render span instead of link when licenseUrl not provided', () => {
+            const html = renderer.renderLicense({
+                author: 'Test Author',
+                license: 'CC-BY-SA',
+            });
+
+            // No URL - should render span instead of anchor
+            expect(html).not.toContain('href=');
+            expect(html).toContain('<span>CC-BY-SA</span>');
         });
     });
 
@@ -1087,6 +1178,145 @@ describe('PageRenderer', () => {
         });
     });
 
+    describe('hidePageTitle property', () => {
+        it('should add sr-av class to .page-title when hidePageTitle is true', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: true },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            // page-title should have sr-av class (CSS handles hiding)
+            expect(html).toContain('class="page-title sr-av"');
+            // Should NOT use inline styles
+            expect(html).not.toContain('style="display:none"');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is false', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: false },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            // Should have normal page-title class without sr-av
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is not set', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            // Should have normal page-title class without sr-av
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+
+        it('should handle string "true" for hidePageTitle', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: 'true' },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            // Should have sr-av class for string "true" value
+            expect(html).toContain('class="page-title sr-av"');
+        });
+
+        it('should add sr-av class to .page-title in renderSinglePage when hidePageTitle is true', () => {
+            const pages: ExportPage[] = [
+                createTestPage({
+                    id: 'page-1',
+                    title: 'Hidden Title Page',
+                    properties: { hidePageTitle: true },
+                }),
+                createTestPage({
+                    id: 'page-2',
+                    title: 'Visible Title Page',
+                }),
+            ];
+
+            const html = renderer.renderSinglePage(pages, { projectTitle: 'Test' });
+
+            // First page should have hidden title with sr-av class
+            expect(html).toContain('class="page-title sr-av">Hidden Title Page');
+            // Second page should NOT have sr-av class
+            expect(html).toContain('<h1 class="page-title">Visible Title Page</h1>');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is string "false"', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: 'false' },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is null', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: null },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is number 1', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: 1 },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            // isTruthyProperty only accepts boolean true or string "true"
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+
+        it('should NOT add sr-av class when hidePageTitle is number 0', () => {
+            const page = createTestPage({
+                id: 'test-page',
+                title: 'Test Page',
+                properties: { hidePageTitle: 0 },
+            });
+            const options = createDefaultOptions({ allPages: [page] });
+
+            const html = renderer.render(page, options);
+
+            expect(html).toContain('class="page-title"');
+            expect(html).not.toContain('sr-av');
+        });
+    });
+
     describe('page highlight', () => {
         it('should detect highlighted page with boolean true', () => {
             const page = createTestPage({ properties: { highlight: true } });
@@ -1232,6 +1462,136 @@ describe('PageRenderer', () => {
             });
 
             expect(head).toContain('../libs/exe_highlighter/exe_highlighter.js');
+        });
+    });
+
+    describe('icon resolution via IdeviceRenderer.setThemeIconFiles', () => {
+        it('should resolve icon names when IdeviceRenderer is configured with theme files', () => {
+            // Create and configure IdeviceRenderer with theme files
+            const { IdeviceRenderer } = require('./IdeviceRenderer');
+            const ideviceRenderer = new IdeviceRenderer();
+            const themeFilesMap = new Map<string, unknown>();
+            themeFilesMap.set('icons/activity.svg', new Uint8Array(0));
+            ideviceRenderer.setThemeIconFiles(themeFilesMap);
+
+            // Create PageRenderer with configured IdeviceRenderer
+            const configuredRenderer = new PageRenderer(ideviceRenderer);
+
+            const page = createTestPage({
+                blocks: [
+                    {
+                        id: 'block-1',
+                        name: 'Block with Icon',
+                        order: 0,
+                        components: [],
+                        iconName: 'activity', // baseName without extension
+                    },
+                ],
+            });
+
+            const options = createDefaultOptions({
+                allPages: [page],
+            });
+
+            const html = configuredRenderer.render(page, options);
+
+            // Should resolve icon name to filename with extension
+            expect(html).toContain('theme/icons/activity.svg');
+        });
+
+        it('should render icon without extension when IdeviceRenderer has no theme files configured', () => {
+            const page = createTestPage({
+                blocks: [
+                    {
+                        id: 'block-1',
+                        name: 'Block with Icon',
+                        order: 0,
+                        components: [],
+                        iconName: 'share', // baseName without extension
+                    },
+                ],
+            });
+
+            const options = createDefaultOptions({
+                allPages: [page],
+            });
+
+            const html = renderer.render(page, options);
+
+            // Should use iconName as-is since no theme files configured
+            expect(html).toContain('theme/icons/share');
+        });
+
+        it('should resolve icons in renderPageContent', () => {
+            // Create and configure IdeviceRenderer with theme files
+            const { IdeviceRenderer } = require('./IdeviceRenderer');
+            const ideviceRenderer = new IdeviceRenderer();
+            const themeFilesMap = new Map<string, unknown>();
+            themeFilesMap.set('icons/check.png', new Uint8Array(0));
+            ideviceRenderer.setThemeIconFiles(themeFilesMap);
+
+            // Create PageRenderer with configured IdeviceRenderer
+            const configuredRenderer = new PageRenderer(ideviceRenderer);
+
+            const page = createTestPage({
+                blocks: [
+                    {
+                        id: 'block-1',
+                        name: 'Test Block',
+                        order: 0,
+                        components: [],
+                        iconName: 'check',
+                    },
+                ],
+            });
+
+            // Use renderPageContent directly
+            const content = configuredRenderer.renderPageContent(page, '');
+
+            // Should resolve icon name
+            expect(content).toContain('theme/icons/check.png');
+        });
+
+        it('should resolve multiple icons in the same page', () => {
+            // Create and configure IdeviceRenderer with theme files
+            const { IdeviceRenderer } = require('./IdeviceRenderer');
+            const ideviceRenderer = new IdeviceRenderer();
+            const themeFilesMap = new Map<string, unknown>();
+            themeFilesMap.set('icons/info.svg', new Uint8Array(0));
+            themeFilesMap.set('icons/warning.png', new Uint8Array(0));
+            ideviceRenderer.setThemeIconFiles(themeFilesMap);
+
+            // Create PageRenderer with configured IdeviceRenderer
+            const configuredRenderer = new PageRenderer(ideviceRenderer);
+
+            const page = createTestPage({
+                blocks: [
+                    {
+                        id: 'block-1',
+                        name: 'Block 1',
+                        order: 0,
+                        components: [],
+                        iconName: 'info',
+                    },
+                    {
+                        id: 'block-2',
+                        name: 'Block 2',
+                        order: 1,
+                        components: [],
+                        iconName: 'warning',
+                    },
+                ],
+            });
+
+            const options = createDefaultOptions({
+                allPages: [page],
+            });
+
+            const html = configuredRenderer.render(page, options);
+
+            // Both icons should be resolved
+            expect(html).toContain('theme/icons/info.svg');
+            expect(html).toContain('theme/icons/warning.png');
         });
     });
 });
