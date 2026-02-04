@@ -2056,6 +2056,129 @@ describe('AssetManager', () => {
   });
 });
 
+describe('AssetManager.updateDomImagesForAsset (iframe coverage)', () => {
+  let assetManager;
+
+  beforeEach(() => {
+    assetManager = new AssetManager('project-123');
+    global.Logger = { log: mock(() => {}) };
+    document.body.innerHTML = '';
+  });
+
+  afterEach(() => {
+    delete global.Logger;
+    document.body.innerHTML = '';
+  });
+
+  it('updates pending iframe src for non-HTML assets', async () => {
+    const assetId = '11111111-1111-1111-1111-111111111111';
+
+    const attrs = new Map([
+      ['data-asset-id', assetId],
+      ['data-asset-loading', 'true'],
+    ]);
+    const iframe = {
+      src: 'about:blank',
+      getAttribute: (name) => attrs.get(name) ?? null,
+      removeAttribute: (name) => {
+        attrs.delete(name);
+      },
+    };
+
+    const querySelectorSpy = vi.spyOn(document, 'querySelectorAll').mockImplementation((selector) => {
+      if (selector === `iframe[data-asset-id="${assetId}"][data-asset-loading="true"]`) return [iframe];
+      if (selector === `img[data-asset-id="${assetId}"]`) return [];
+      if (selector === `[data-asset-id="${assetId}"]`) return [];
+      return [];
+    });
+
+    vi.spyOn(assetManager, 'resolveAssetURL').mockResolvedValue('http://localhost/pdf');
+    vi.spyOn(assetManager, 'getAssetMetadata').mockReturnValue({ filename: 'doc.pdf', mime: 'application/pdf' });
+    vi.spyOn(assetManager, '_isHtmlAsset').mockReturnValue(false);
+
+    const count = await assetManager.updateDomImagesForAsset(assetId);
+    querySelectorSpy.mockRestore();
+
+    expect(count).toBe(1);
+    expect(iframe.getAttribute('data-asset-id')).toBeNull();
+    expect(iframe.getAttribute('data-asset-loading')).toBeNull();
+    expect(iframe.src).toBe('http://localhost/pdf');
+  });
+
+  it('updates pending iframe src using resolveHtmlWithAssets for HTML assets', async () => {
+    const assetId = '22222222-2222-2222-2222-222222222222';
+
+    const attrs = new Map([
+      ['data-asset-id', assetId],
+      ['data-asset-loading', 'true'],
+    ]);
+    const iframe = {
+      src: 'about:blank',
+      getAttribute: (name) => attrs.get(name) ?? null,
+      removeAttribute: (name) => {
+        attrs.delete(name);
+      },
+    };
+
+    const querySelectorSpy = vi.spyOn(document, 'querySelectorAll').mockImplementation((selector) => {
+      if (selector === `iframe[data-asset-id="${assetId}"][data-asset-loading="true"]`) return [iframe];
+      if (selector === `img[data-asset-id="${assetId}"]`) return [];
+      if (selector === `[data-asset-id="${assetId}"]`) return [];
+      return [];
+    });
+
+    vi.spyOn(assetManager, 'resolveAssetURL').mockResolvedValue('http://localhost/html-raw');
+    vi.spyOn(assetManager, 'getAssetMetadata').mockReturnValue({ filename: 'index.html', mime: 'text/html' });
+    vi.spyOn(assetManager, '_isHtmlAsset').mockReturnValue(true);
+    const resolveHtml = vi.spyOn(assetManager, 'resolveHtmlWithAssets').mockResolvedValue('http://localhost/html');
+
+    const count = await assetManager.updateDomImagesForAsset(assetId);
+    querySelectorSpy.mockRestore();
+
+    expect(resolveHtml).toHaveBeenCalledWith(assetId);
+    expect(count).toBe(1);
+    expect(iframe.getAttribute('data-asset-id')).toBeNull();
+    expect(iframe.getAttribute('data-asset-loading')).toBeNull();
+    expect(iframe.src).toBe('http://localhost/html');
+  });
+
+  it('falls back to blob URL when resolveHtmlWithAssets returns null', async () => {
+    const assetId = '33333333-3333-3333-3333-333333333333';
+
+    const attrs = new Map([
+      ['data-asset-id', assetId],
+      ['data-asset-loading', 'true'],
+    ]);
+    const iframe = {
+      src: 'about:blank',
+      getAttribute: (name) => attrs.get(name) ?? null,
+      removeAttribute: (name) => {
+        attrs.delete(name);
+      },
+    };
+
+    const querySelectorSpy = vi.spyOn(document, 'querySelectorAll').mockImplementation((selector) => {
+      if (selector === `iframe[data-asset-id="${assetId}"][data-asset-loading="true"]`) return [iframe];
+      if (selector === `img[data-asset-id="${assetId}"]`) return [];
+      if (selector === `[data-asset-id="${assetId}"]`) return [];
+      return [];
+    });
+
+    vi.spyOn(assetManager, 'resolveAssetURL').mockResolvedValue('http://localhost/html-fallback');
+    vi.spyOn(assetManager, 'getAssetMetadata').mockReturnValue({ filename: 'index.html', mime: 'text/html' });
+    vi.spyOn(assetManager, '_isHtmlAsset').mockReturnValue(true);
+    vi.spyOn(assetManager, 'resolveHtmlWithAssets').mockResolvedValue(null);
+
+    const count = await assetManager.updateDomImagesForAsset(assetId);
+    querySelectorSpy.mockRestore();
+
+    expect(count).toBe(1);
+    expect(iframe.getAttribute('data-asset-id')).toBeNull();
+    expect(iframe.getAttribute('data-asset-loading')).toBeNull();
+    expect(iframe.src).toBe('http://localhost/html-fallback');
+  });
+});
+
 describe('window.resolveAssetUrls global function', () => {
   beforeEach(() => {
     require('./AssetManager');
@@ -3707,7 +3830,7 @@ describe('uploadPendingAssets', () => {
     expect(result.uploaded).toBe(2);
     expect(result.bytes).toBe(300);
     expect(global.fetch).toHaveBeenCalledWith(
-      'http://api/api/projects/project-123/assets',
+      'http://api/projects/project-123/assets',
       expect.objectContaining({ method: 'POST' })
     );
   });
@@ -3766,7 +3889,7 @@ describe('downloadMissingAssets', () => {
   it('returns 0 when all assets cached locally', async () => {
     global.fetch = mock(() => Promise.resolve({
       ok: true,
-      json: () => Promise.resolve([{ id: 'a1' }]),
+      json: () => Promise.resolve({ success: true, data: [{ id: 'a1' }] }),
     }));
     assetManager.getAsset = mock(() => Promise.resolve({ id: 'a1' }));
 
@@ -3779,7 +3902,7 @@ describe('downloadMissingAssets', () => {
     global.fetch = mock()
       .mockResolvedValueOnce({
         ok: true,
-        json: () => Promise.resolve([{ id: 'a1' }, { id: 'a2' }]),
+        json: () => Promise.resolve({ success: true, data: [{ id: 'a1' }, { id: 'a2' }] }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -3800,7 +3923,7 @@ describe('downloadMissingAssets', () => {
       });
     global.fetch.mockResolvedValueOnce({
       ok: true,
-      json: () => Promise.resolve([{ id: 'a1' }, { id: 'a2' }]),
+      json: () => Promise.resolve({ success: true, data: [{ id: 'a1' }, { id: 'a2' }] }),
     });
 
     // Use a proper mock for getAsset that returns null for missing assets
@@ -3821,7 +3944,7 @@ describe('downloadMissingAssets', () => {
     global.fetch = mock()
       .mockResolvedValueOnce({
         ok: true,
-        json: () => Promise.resolve([{ id: 'a1' }]),
+        json: () => Promise.resolve({ success: true, data: [{ clientId: 'a1' }] }),
       })
       .mockResolvedValueOnce(createMockResponse(new Blob(['data1']), {
         'X-Original-Mime': 'image/png',
@@ -3842,6 +3965,54 @@ describe('downloadMissingAssets', () => {
     const result = await assetManager.downloadMissingAssets('http://api', 'token');
 
     expect(result).toBe(0);
+  });
+
+  it('constructs correct URL without double /api prefix', async () => {
+    // This test verifies the fix for the /api/api/ bug
+    // When apiBaseUrl already contains /api (e.g., "http://localhost:8080/api"),
+    // the URL should NOT add another /api prefix
+    const capturedUrls = [];
+    global.fetch = mock((url) => {
+      capturedUrls.push(url);
+      return Promise.resolve({ ok: false });
+    });
+
+    // Use an apiBaseUrl that already includes /api (as it does in production)
+    await assetManager.downloadMissingAssets('http://localhost:8080/api', 'token');
+
+    expect(capturedUrls.length).toBeGreaterThan(0);
+    // URL should be /api/projects/... NOT /api/api/projects/...
+    expect(capturedUrls[0]).toBe('http://localhost:8080/api/projects/project-123/assets');
+    expect(capturedUrls[0]).not.toContain('/api/api/');
+  });
+
+  it('constructs correct URL for individual asset downloads', async () => {
+    const capturedUrls = [];
+    global.fetch = mock((url) => {
+      capturedUrls.push(url);
+      if (capturedUrls.length === 1) {
+        // First call: list assets
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ success: true, data: [{ clientId: 'asset-123' }] }),
+        });
+      }
+      // Second call: download asset
+      return Promise.resolve({ ok: false });
+    });
+
+    assetManager.getAsset = mock(() => Promise.resolve(null));
+
+    await assetManager.downloadMissingAssets('http://localhost:8080/api', 'token');
+
+    expect(capturedUrls.length).toBe(2);
+    // First URL: list assets
+    expect(capturedUrls[0]).toBe('http://localhost:8080/api/projects/project-123/assets');
+    // Second URL: download individual asset
+    expect(capturedUrls[1]).toBe('http://localhost:8080/api/projects/project-123/assets/asset-123');
+    // Neither should have double /api
+    expect(capturedUrls[0]).not.toContain('/api/api/');
+    expect(capturedUrls[1]).not.toContain('/api/api/');
   });
 });
 
@@ -4064,6 +4235,26 @@ describe('downloadMissingAssetsFromServer', () => {
     const result = await assetManager.downloadMissingAssetsFromServer('http://api', 'token', 'proj-uuid');
 
     expect(mockWsHandler.requestAsset).toHaveBeenCalled();
+  });
+
+  it('constructs correct URL without double /api prefix', async () => {
+    // This test verifies the fix for the /api/api/ bug
+    // The URL should be ${apiBaseUrl}/projects/... NOT ${apiBaseUrl}/api/projects/...
+    assetManager.missingAssets.add('test-asset');
+    assetManager.getAsset = mock(() => Promise.resolve(null));
+
+    const capturedUrls = [];
+    global.fetch = mock((url) => {
+      capturedUrls.push(url);
+      return Promise.resolve({ ok: false, status: 500 });
+    });
+
+    await assetManager.downloadMissingAssetsFromServer('http://localhost:8080/api', 'token', 'proj-uuid-123');
+
+    expect(capturedUrls.length).toBe(1);
+    // URL should be /api/projects/... NOT /api/api/projects/...
+    expect(capturedUrls[0]).toBe('http://localhost:8080/api/projects/proj-uuid-123/assets/by-client-id/test-asset');
+    expect(capturedUrls[0]).not.toContain('/api/api/');
   });
 });
 
