@@ -388,7 +388,7 @@ export default class IdeviceNode {
                     <button class="btn-action-menu btn button-secondary secondary-green button-narrow button-combo combo-right d-flex justify-content-center align-items-center btn-move-down-idevice" type="button" id=moveDownIdevice${id} title="${_('Move down')}"><span class="small-icon arrow-down-icon-green" aria-hidden="true"></span><span class='visually-hidden'>${_('Move down')}</span></button>
                     <button class="btn-action-menu btn button-secondary secondary-green button-square button-combo combo-left d-flex justify-content-center align-items-center btn-edit-idevice ${blockButtonEditClass}" type="button" id=editIdevice${id} title="${_('Edit')}" ${blockButtonEditClass}><span class="small-icon edit-icon-green" aria-hidden="true"></span>${_('Edit')}${lockIndicator}</button>
                     <button class="btn-action-menu btn-action-menu btn button-secondary secondary-green button-square button-combo combo-center d-flex justify-content-center align-items-center btn-delete-idevice" type="button" id=deleteIdevice${id} title="${_('Delete')}"><span class="small-icon delete-icon-green" aria-hidden="true"></span><span class='visually-hidden'>${_('Delete')}</span></button>                    
-                    <button class="btn-action-menu btn-action-menu btn button-secondary secondary-green button-square button-combo combo-right d-flex justify-content-center align-items-center exe-advanced" type="button" id="dropdownMenuButtonIdevice${id}" data-bs-toggle="dropdown" aria-expanded="false" title="${_('Actions')}"><span class="micro-icon dots-menu-horizontal-icon-green" aria-hidden="true"></span><span class='visually-hidden'>${_('Actions')}</span></button>
+                    <button class="btn-action-menu btn-action-menu btn button-secondary secondary-green button-square button-combo combo-right d-flex justify-content-center align-items-center exe-advanced" type="button" id="dropdownMenuButtonIdevice${id}" data-bs-toggle="dropdown" aria-expanded="false" title="${_('Actions')}"><span class="micro-icon dots-menu-vertical-icon-green" aria-hidden="true"></span><span class='visually-hidden'>${_('Actions')}</span></button>
                     <ul class="dropdown-menu${dropdownColumns} button-action-block exe-advanced" aria-labelledby="dropdownMenuButtonIdevice${id}">
                         <li><button class="dropdown-item button-action-block" id="propertiesIdevice${id}"><span class="small-icon settings-icon-green" aria-hidden="true"></span>${_('Properties')}</button></li>
                         <li><button class="dropdown-item button-action-block" id="cloneIdevice${id}"><span class="small-icon duplicate-icon-green" aria-hidden="true"></span>${_('Clone')}</button></li>
@@ -505,6 +505,38 @@ export default class IdeviceNode {
      */
     getLockManager() {
         return this.engine?.project?._yjsBridge?.lockManager || null;
+    }
+
+    /**
+     * Release the Yjs editing lock for this iDevice
+     * Call this when exiting edition mode (save, undo, delete)
+     */
+    releaseYjsEditingLock() {
+        if (!this.isYjsEnabled()) return;
+
+        const componentId = this.yjsComponentId || this.odeIdeviceId;
+        const bridge = this.engine?.project?._yjsBridge;
+
+        // Release the lock
+        const lockManager = this.getLockManager();
+        if (lockManager) {
+            lockManager.releaseLock(componentId);
+        }
+
+        // Clear lock info from the component in Yjs
+        if (bridge?.structureBinding) {
+            bridge.structureBinding.updateComponent(componentId, {
+                lockedBy: null,
+                lockUserName: null,
+                lockUserColor: null
+            });
+        }
+
+        // Clear editing component in awareness
+        const documentManager = bridge?.getDocumentManager();
+        if (documentManager?.setEditingComponent) {
+            documentManager.setEditingComponent(null);
+        }
     }
 
     /**
@@ -1040,6 +1072,9 @@ export default class IdeviceNode {
                     confirmExec: () => {
                         // Clear the inactivity timer
                         this.cleanupInactivityTracker();
+
+                        // Release Yjs editing lock
+                        this.releaseYjsEditingLock();
 
                         // Create the "Add Text" button
                         this.createAddTextBtn();
@@ -2948,31 +2983,7 @@ export default class IdeviceNode {
         );
 
         // Release the lock and clear editing state in Yjs
-        if (this.isYjsEnabled()) {
-            const componentId = this.yjsComponentId || this.odeIdeviceId;
-            const bridge = this.engine?.project?._yjsBridge;
-
-            // Release the lock
-            const lockManager = this.getLockManager();
-            if (lockManager) {
-                lockManager.releaseLock(componentId);
-            }
-
-            // Clear lock info from the component in Yjs
-            if (bridge?.structureBinding) {
-                bridge.structureBinding.updateComponent(componentId, {
-                    lockedBy: null,
-                    lockUserName: null,
-                    lockUserColor: null
-                });
-            }
-
-            // Clear editing component in awareness
-            const documentManager = bridge?.getDocumentManager();
-            if (documentManager?.setEditingComponent) {
-                documentManager.setEditingComponent(null);
-            }
-        }
+        this.releaseYjsEditingLock();
 
         if (saveOk) {
             // this.sendPublishedNotification();
@@ -3052,6 +3063,9 @@ export default class IdeviceNode {
     remove(bbdd) {
         clearInterval(this.checkDeviceLoadInterval);
         if (this.mode == 'edition') {
+            // Release Yjs editing lock
+            this.releaseYjsEditingLock();
+
             if (typeof $exeDevice !== 'undefined') {
                 $exeDevice = undefined;
             }
