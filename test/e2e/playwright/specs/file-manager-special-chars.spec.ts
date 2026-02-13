@@ -136,16 +136,61 @@ async function addTextIdeviceFromPanel(page: Page): Promise<void> {
  * This is specific to the special chars tests that need TinyMCE context.
  */
 async function openFileManagerViaTinyMCE(page: Page): Promise<void> {
-    const existingTinyMce = page.locator('.tox-menubar');
-    if ((await existingTinyMce.count()) === 0) {
+    const closeBlockingModals = async (): Promise<void> => {
+        for (let i = 0; i < 8; i += 1) {
+            const openModal = page.locator('#modalAlert[data-open="true"], .modals-container .modal.show').first();
+            if ((await openModal.count()) === 0) {
+                return;
+            }
+
+            const closeBtn = openModal
+                .locator(
+                    '.btn-close, button[data-bs-dismiss="modal"], button:has-text("Close"), button:has-text("Cerrar"), button:has-text("OK"), button:has-text("Aceptar"), .btn-primary, .btn-secondary',
+                )
+                .first();
+
+            if (await closeBtn.isVisible().catch(() => false)) {
+                await closeBtn.click({ timeout: 3000, force: true }).catch(() => {});
+            } else {
+                await page.keyboard.press('Escape').catch(() => {});
+            }
+
+            await page.waitForTimeout(250);
+        }
+    };
+
+    const existingTinyMceUi = page.locator('.tox-editor-container, .tox-toolbar, .tox-edit-area iframe').first();
+    if ((await existingTinyMceUi.count()) === 0) {
         await addTextIdeviceFromPanel(page);
     }
 
-    await page.waitForSelector('.tox-menubar', { timeout: 15000 });
+    // If the inserted iDevice is in view mode, explicitly switch to edit mode.
+    const editBtn = page.locator('#node-content article .idevice_node.text[mode="export"] .btn-edit-idevice').first();
+    if (await editBtn.isVisible().catch(() => false)) {
+        await editBtn.click();
+    }
 
+    await closeBlockingModals();
     const imageBtn = page.locator('.tox-tbtn[aria-label*="image" i], .tox-tbtn[aria-label*="imagen" i]').first();
+    await page.waitForSelector('.tox-editor-container, .tox-toolbar, .tox-edit-area iframe', { timeout: 15000 });
     await expect(imageBtn).toBeVisible({ timeout: 10000 });
-    await imageBtn.click();
+    try {
+        await imageBtn.click({ timeout: 6000 });
+    } catch {
+        await closeBlockingModals();
+        const openedByApi = await page.evaluate(() => {
+            const anyWindow = window as any;
+            const tiny = anyWindow?.tinymce || anyWindow?.$exeTinyMCE?.tinymce || anyWindow?.$exeTinyMCE;
+            const editor = tiny?.activeEditor || tiny?.editors?.[0] || null;
+            if (!editor || typeof editor.execCommand !== 'function') return false;
+            editor.execCommand('mceImage');
+            return true;
+        });
+
+        if (!openedByApi) {
+            await imageBtn.click({ timeout: 6000, force: true });
+        }
+    }
 
     await page.waitForSelector('.tox-dialog', { timeout: 10000 });
 
