@@ -1423,6 +1423,58 @@ describe('IdevicesEngine', () => {
 
             expect(() => engine._updateIdevicePresence(users)).not.toThrow();
         });
+
+        it('should trigger button re-render when lock state changes', () => {
+            const mockIdevice = {
+                odeIdeviceId: 'comp-1',
+                yjsComponentId: null,
+                lockedByRemote: false,
+                lockUserName: null,
+                lockUserColor: null,
+                updateLockIndicator: vi.fn(),
+            };
+            engine.components.idevices = [mockIdevice];
+
+            // Add a DOM container for the component
+            const container = document.createElement('div');
+            container.classList.add('idevice-editor-avatar');
+            container.setAttribute('data-component-id', 'comp-1');
+            document.body.appendChild(container);
+
+            const users = [
+                { editingComponentId: 'comp-1', name: 'RemoteUser', color: '#f00', isLocal: false },
+            ];
+
+            engine._updateIdevicePresence(users);
+
+            expect(mockIdevice.lockedByRemote).toBe(true);
+            expect(mockIdevice.lockUserName).toBe('RemoteUser');
+            expect(mockIdevice.updateLockIndicator).toHaveBeenCalled();
+        });
+
+        it('should clear lock state when remote user stops editing', () => {
+            const mockIdevice = {
+                odeIdeviceId: 'comp-1',
+                yjsComponentId: null,
+                lockedByRemote: true,
+                lockUserName: 'RemoteUser',
+                lockUserColor: '#f00',
+                updateLockIndicator: vi.fn(),
+            };
+            engine.components.idevices = [mockIdevice];
+
+            const container = document.createElement('div');
+            container.classList.add('idevice-editor-avatar');
+            container.setAttribute('data-component-id', 'comp-1');
+            document.body.appendChild(container);
+
+            // No users editing anymore
+            engine._updateIdevicePresence([]);
+
+            expect(mockIdevice.lockedByRemote).toBe(false);
+            expect(mockIdevice.lockUserName).toBeNull();
+            expect(mockIdevice.updateLockIndicator).toHaveBeenCalled();
+        });
     });
 
     describe('_renderIdeviceEditorAvatar', () => {
@@ -1677,6 +1729,49 @@ describe('IdevicesEngine', () => {
             await engine.resetCurrentIdevicesExportView([]);
 
             expect(engine.enableInternalLinks).toHaveBeenCalled();
+        });
+
+        it('regenerates HTML content before reloading scripts', async () => {
+            const callOrder = [];
+            const mockIdevice = {
+                id: 'idevice-1',
+                ideviceContent: document.createElement('div'),
+                generateContentExportView: vi.fn().mockImplementation(() => {
+                    callOrder.push('generateHTML');
+                    return Promise.resolve({});
+                }),
+            };
+            engine.components.idevices = [mockIdevice];
+            engine.clearNeedlessScripts = vi.fn().mockImplementation(() => {
+                callOrder.push('clearScripts');
+            });
+            engine.loadIdevicesExportScripts = vi.fn().mockImplementation(() => {
+                callOrder.push('loadScripts');
+            });
+
+            await engine.resetCurrentIdevicesExportView([]);
+
+            expect(callOrder.indexOf('generateHTML')).toBeLessThan(callOrder.indexOf('clearScripts'));
+            expect(callOrder.indexOf('clearScripts')).toBeLessThan(callOrder.indexOf('loadScripts'));
+        });
+
+        it('skips idevices in the exceptions list', async () => {
+            const mockIdevice1 = {
+                id: 'idevice-1',
+                ideviceContent: document.createElement('div'),
+                generateContentExportView: vi.fn().mockResolvedValue({}),
+            };
+            const mockIdevice2 = {
+                id: 'idevice-2',
+                ideviceContent: document.createElement('div'),
+                generateContentExportView: vi.fn().mockResolvedValue({}),
+            };
+            engine.components.idevices = [mockIdevice1, mockIdevice2];
+
+            await engine.resetCurrentIdevicesExportView(['idevice-1']);
+
+            expect(mockIdevice1.generateContentExportView).not.toHaveBeenCalled();
+            expect(mockIdevice2.generateContentExportView).toHaveBeenCalled();
         });
     });
 
@@ -2388,11 +2483,30 @@ describe('IdevicesEngine', () => {
     });
 
     describe('loadComponentsPage', () => {
+        let mockHtmlIdeviceNode, mockJsonIdeviceNode;
+
         beforeEach(() => {
+            mockHtmlIdeviceNode = {
+                idevice: { componentType: 'html' },
+                restartExeIdeviceValue: vi.fn(),
+                generateContentExportView: vi.fn().mockResolvedValue({}),
+                updateMode: vi.fn(),
+                ideviceInitExport: vi.fn().mockResolvedValue({}),
+            };
+            mockJsonIdeviceNode = {
+                idevice: { componentType: 'json' },
+                restartExeIdeviceValue: vi.fn(),
+                generateContentExportView: vi.fn().mockResolvedValue({}),
+                updateMode: vi.fn(),
+                ideviceInitExport: vi.fn().mockResolvedValue({}),
+            };
             vi.spyOn(engine, 'newBlockNode').mockReturnValue({
                 blockContent: document.createElement('div'),
             });
-            vi.spyOn(engine, 'createIdeviceInContent').mockResolvedValue({});
+            vi.spyOn(engine, 'addIdeviceNodeToContainer').mockImplementation(() => {});
+            vi.spyOn(engine, 'loadIdevicesExportStyles').mockResolvedValue(undefined);
+            vi.spyOn(engine, 'loadIdevicesExportScripts').mockImplementation(() => {});
+            vi.spyOn(engine, 'updateMode').mockImplementation(() => {});
         });
 
         it('creates blocks from pagStructure', async () => {
@@ -2411,8 +2525,115 @@ describe('IdevicesEngine', () => {
 
             await engine.loadComponentsPage(pagStructure);
 
-            // Block should be appended
             expect(engine.nodeContentElement.children.length).toBeGreaterThan(0);
+        });
+
+        it('Phase 1: creates all iDevice nodes before loading scripts', async () => {
+            vi.spyOn(engine, 'newIdeviceNode')
+                .mockResolvedValueOnce(mockHtmlIdeviceNode)
+                .mockResolvedValueOnce(mockHtmlIdeviceNode);
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [
+                    { mode: 'export', odeIdeviceTypeName: 'classify' },
+                    { mode: 'export', odeIdeviceTypeName: 'classify' },
+                ],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            // Both nodes created before any script loading
+            expect(engine.newIdeviceNode).toHaveBeenCalledTimes(2);
+            expect(engine.addIdeviceNodeToContainer).toHaveBeenCalledTimes(2);
+        });
+
+        it('Phase 2: sets HTML content for html-type iDevices before scripts load', async () => {
+            const callOrder = [];
+            mockHtmlIdeviceNode.generateContentExportView = vi.fn().mockImplementation(() => {
+                callOrder.push('generateHTML');
+                return Promise.resolve({});
+            });
+            engine.loadIdevicesExportScripts = vi.fn().mockImplementation(() => {
+                callOrder.push('loadScripts');
+            });
+            vi.spyOn(engine, 'newIdeviceNode').mockResolvedValue(mockHtmlIdeviceNode);
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [{ mode: 'export' }],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            expect(callOrder.indexOf('generateHTML')).toBeLessThan(callOrder.indexOf('loadScripts'));
+        });
+
+        it('Phase 2: does NOT call generateContentExportView for json-type iDevices', async () => {
+            vi.spyOn(engine, 'newIdeviceNode').mockResolvedValue(mockJsonIdeviceNode);
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [{ mode: 'export' }],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            expect(mockJsonIdeviceNode.generateContentExportView).not.toHaveBeenCalled();
+        });
+
+        it('Phase 3: loads styles and scripts after all HTML is set', async () => {
+            vi.spyOn(engine, 'newIdeviceNode').mockResolvedValue(mockHtmlIdeviceNode);
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [{ mode: 'export' }],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            expect(engine.loadIdevicesExportStyles).toHaveBeenCalled();
+            expect(engine.loadIdevicesExportScripts).toHaveBeenCalled();
+        });
+
+        it('Phase 4: calls ideviceInitExport only for json-type iDevices', async () => {
+            vi.spyOn(engine, 'newIdeviceNode')
+                .mockResolvedValueOnce(mockHtmlIdeviceNode)
+                .mockResolvedValueOnce(mockJsonIdeviceNode);
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [
+                    { mode: 'export' },
+                    { mode: 'export' },
+                ],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            expect(mockJsonIdeviceNode.ideviceInitExport).toHaveBeenCalled();
+            expect(mockHtmlIdeviceNode.ideviceInitExport).not.toHaveBeenCalled();
+        });
+
+        it('processes iDevices sequentially (not in parallel)', async () => {
+            const creationOrder = [];
+            vi.spyOn(engine, 'newIdeviceNode').mockImplementation(async (data) => {
+                creationOrder.push(data.odeIdeviceTypeName);
+                return { ...mockHtmlIdeviceNode };
+            });
+
+            const pagStructure = [{
+                blockId: 'block-1',
+                odeComponentsSyncs: [
+                    { mode: 'export', odeIdeviceTypeName: 'first' },
+                    { mode: 'export', odeIdeviceTypeName: 'second' },
+                    { mode: 'export', odeIdeviceTypeName: 'third' },
+                ],
+            }];
+
+            await engine.loadComponentsPage(pagStructure);
+
+            expect(creationOrder).toEqual(['first', 'second', 'third']);
         });
     });
 

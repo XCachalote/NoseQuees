@@ -237,6 +237,33 @@ describe('Scorm12Exporter', () => {
             expect(zip.files.has('libs/SCORM_API_wrapper.js')).toBe(true);
             expect(zip.files.has('libs/SCOFunctions.js')).toBe(true);
         });
+
+        it('should include exe_powered_logo.png when logo is available', async () => {
+            resources.fetchExeLogo = async () => Buffer.from('fake-logo-data');
+            await exporter.export();
+
+            expect(zip.files.has('content/img/exe_powered_logo.png')).toBe(true);
+        });
+
+        it('should NOT include exe_powered_logo.png when addExeLink is false', async () => {
+            document = new MockDocument({ addExeLink: false }, samplePages);
+            resources.fetchExeLogo = async () => Buffer.from('fake-logo-data');
+            exporter = new Scorm12Exporter(document, resources, assets, zip);
+            await exporter.export();
+
+            expect(zip.files.has('content/img/exe_powered_logo.png')).toBe(false);
+        });
+
+        it('should handle logo fetch failure gracefully', async () => {
+            resources.fetchExeLogo = async () => {
+                throw new Error('Logo not found');
+            };
+
+            const result = await exporter.export();
+
+            expect(result.success).toBe(true);
+            expect(zip.files.has('content/img/exe_powered_logo.png')).toBe(false);
+        });
     });
 
     describe('SCORM Manifest', () => {
@@ -384,6 +411,65 @@ describe('Scorm12Exporter', () => {
         });
     });
 
+    describe('Visibility Handling', () => {
+        it('should exclude hidden pages and their children', async () => {
+            const mixedPages: ExportPage[] = [
+                {
+                    id: 'p1',
+                    title: 'Visible Page 1',
+                    parentId: null,
+                    order: 0,
+                    blocks: [],
+                    properties: { visibility: true },
+                },
+                {
+                    id: 'p2',
+                    title: 'Hidden Page',
+                    parentId: null,
+                    order: 1,
+                    blocks: [],
+                    properties: { visibility: false },
+                },
+                {
+                    id: 'p3',
+                    title: 'Hidden Child',
+                    parentId: 'p2',
+                    order: 0,
+                    blocks: [],
+                    properties: { visibility: true }, // Should be hidden because parent is hidden
+                },
+                {
+                    id: 'p4',
+                    title: 'Visible Page 2',
+                    parentId: null,
+                    order: 2,
+                    blocks: [],
+                },
+            ];
+
+            const doc = new MockDocument({}, mixedPages);
+            const exp = new Scorm12Exporter(doc, resources, assets, zip);
+            await exp.export();
+
+            // P1 should be index.html
+            expect(zip.files.has('index.html')).toBe(true);
+            const indexHtml = zip.files.get('index.html') as string;
+            // P1 content or title checking if mocked properly (MockDocument doesn't render much, but export does)
+
+            // P4 should be present
+            // Filename generation depends on title. "Visible Page 2" -> visible-page-2.html
+            expect(zip.files.has('html/visible-page-2.html')).toBe(true);
+
+            // P2 (Hidden Page) should NOT be present.
+            // "Hidden Page" -> hidden-page.html
+            expect(zip.files.has('html/hidden-page.html')).toBe(false);
+
+            // P3 (Hidden Child) should NOT be present
+            // "Hidden Child" -> hidden-child.html
+            expect(zip.files.has('html/hidden-child.html')).toBe(false);
+        });
+    });
+
     describe('Error Handling', () => {
         it('should use theme-specific favicon when available', async () => {
             // Mock theme having a favicon
@@ -412,6 +498,69 @@ describe('Scorm12Exporter', () => {
             expect(result.success).toBe(true);
             expect(zip.files.has('libs/SCORM_API_wrapper.js')).toBe(true);
             expect(zip.files.has('libs/SCOFunctions.js')).toBe(true);
+        });
+    });
+
+    describe('Icon Resolution via setThemeIconFiles', () => {
+        it('should resolve SVG icons when theme has SVG icon files', async () => {
+            const pagesWithIcon: ExportPage[] = [
+                {
+                    id: 'page-1',
+                    title: 'Test Page',
+                    parentId: null,
+                    order: 0,
+                    blocks: [
+                        {
+                            id: 'block-1',
+                            name: 'Block with Icon',
+                            order: 0,
+                            components: [],
+                            iconName: 'activity',
+                        },
+                    ],
+                },
+            ];
+
+            resources.fetchTheme = async (_name: string) => {
+                const files = new Map<string, Buffer>();
+                files.set('style.css', Buffer.from('/* theme css */'));
+                files.set('icons/activity.svg', Buffer.from('<svg></svg>'));
+                return files;
+            };
+
+            document = new MockDocument({}, pagesWithIcon);
+            exporter = new Scorm12Exporter(document, resources, assets, zip);
+            await exporter.export();
+
+            const indexHtml = zip.files.get('index.html') as string;
+            expect(indexHtml).toContain('theme/icons/activity.svg');
+        });
+
+        it('should fall back to .png when theme has no icon files', async () => {
+            const pagesWithIcon: ExportPage[] = [
+                {
+                    id: 'page-1',
+                    title: 'Test Page',
+                    parentId: null,
+                    order: 0,
+                    blocks: [
+                        {
+                            id: 'block-1',
+                            name: 'Block with Icon',
+                            order: 0,
+                            components: [],
+                            iconName: 'activity',
+                        },
+                    ],
+                },
+            ];
+
+            document = new MockDocument({}, pagesWithIcon);
+            exporter = new Scorm12Exporter(document, resources, assets, zip);
+            await exporter.export();
+
+            const indexHtml = zip.files.get('index.html') as string;
+            expect(indexHtml).toContain('theme/icons/activity.png');
         });
     });
 });
