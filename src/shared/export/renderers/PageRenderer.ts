@@ -186,6 +186,7 @@ ${madeWithExeHtml}
         faviconPath?: string;
         faviconType?: string;
         version?: string;
+        isEpub?: boolean;
     }): string {
         const {
             pageTitle,
@@ -205,6 +206,7 @@ ${madeWithExeHtml}
             faviconPath = 'libs/favicon.ico',
             faviconType = 'image/x-icon',
             version,
+            isEpub = false,
         } = options;
 
         // Meta tags
@@ -224,6 +226,11 @@ ${licenseUrl ? `<link rel="license" type="text/html" href="${licenseUrl}">\n` : 
         // SCRIPTS FIRST (legacy order requirement)
         head += `
 <script>document.querySelector("html").classList.add("js");</script>`;
+
+        // EPUB guard script (must load before any libraries to prevent duplicate execution errors)
+        if (isEpub) {
+            head += `<script src="${basePath}libs/exe_epub_guards.js"> </script>`;
+        }
 
         // Core library scripts
         head += `<script src="${basePath}libs/jquery/jquery.min.js"> </script>`;
@@ -882,9 +889,12 @@ ${userFooterHtml}</div></footer>`;
             licenseUrl?: string;
             faviconPath?: string;
             faviconType?: string;
+            detectedLibraries?: string[];
+            addMathJax?: boolean;
+            addAccessibilityToolbar?: boolean;
+            version?: string;
             addExeLink?: boolean;
             userFooterContent?: string;
-            version?: string;
         } = {},
     ): string {
         const {
@@ -900,9 +910,15 @@ ${userFooterHtml}</div></footer>`;
             addExeLink = true,
             userFooterContent = '',
             version,
+            detectedLibraries = [],
+            addMathJax = false,
+            addAccessibilityToolbar = false,
         } = options;
 
         let contentHtml = '';
+        // Collect content for library detection
+        const allContentParts: string[] = [];
+
         for (const page of allPages) {
             // Check if page title should be hidden and get effective title
             const hideTitle = this.shouldHidePageTitle(page);
@@ -911,6 +927,9 @@ ${userFooterHtml}</div></footer>`;
             // This ensures title stays hidden even when theme JS (flux, neo, nova, zen)
             // moves the .page-title element out of .page-header via movePageTitle()
             const pageTitleClass = hideTitle ? 'page-title sr-av' : 'page-title';
+
+            // Collect raw content from page components for library detection
+            allContentParts.push(this.collectPageContent(page));
 
             // Single-page sections use main-header > page-header structure for CSS compatibility
             contentHtml += `<section>
@@ -937,8 +956,26 @@ ${this.renderPageContent(page, '', projectTitle)}
             }
         }
 
+        // Detect content libraries
+        const contentLibraries = this.detectContentLibraries(allContentParts.join('\n'));
+        let libIncludes = '';
+        for (const libName of contentLibraries) {
+            const libPattern = LIBRARY_PATTERNS.find(p => p.name === libName);
+            if (!libPattern) continue;
+
+            const jsFiles = libPattern.files.filter(f => f.endsWith('.js'));
+            const cssFiles = libPattern.files.filter(f => f.endsWith('.css'));
+
+            for (const jsFile of jsFiles) {
+                libIncludes += `\n<script src="libs/${jsFile}"> </script>`;
+            }
+            for (const cssFile of cssFiles) {
+                libIncludes += `\n<link rel="stylesheet" href="libs/${cssFile}">`;
+            }
+        }
+
         return `<!DOCTYPE html>
-<html lang="${language}">
+<html lang="${language}" id="exe-index">
 <head>
 <meta charset="utf-8">
 <meta name="generator" content="eXeLearning${version ? ` ${version}` : ''}">
@@ -950,12 +987,15 @@ ${this.renderPageContent(page, '', projectTitle)}
 <script src="libs/common.js"> </script>
 <script src="libs/exe_export.js"> </script>
 <script src="libs/bootstrap/bootstrap.bundle.min.js"> </script>
-<link rel="stylesheet" href="libs/bootstrap/bootstrap.min.css">${ideviceIncludes}
+<link rel="stylesheet" href="libs/bootstrap/bootstrap.min.css">${ideviceIncludes}${libIncludes}
 <link rel="stylesheet" href="content/css/base.css">
 <script src="theme/style.js"> </script>
 <link rel="stylesheet" href="theme/style.css">
 ${this.renderFavicon('', faviconPath, faviconType)}
 ${customStyles ? `<style>\n${customStyles}\n</style>` : ''}
+${this.renderDetectedLibraries(detectedLibraries, '')}
+${addAccessibilityToolbar ? `<script src="libs/exe_atools/exe_atools.js"> </script>\n<link rel="stylesheet" href="libs/exe_atools/exe_atools.css">` : ''}
+${addMathJax ? `<script src="libs/exe_math/tex-mml-svg.js"> </script>` : ''}
 </head>
 <body class="exe-export exe-single-page">
 <script>document.body.className+=" js"</script>
@@ -1055,11 +1095,6 @@ ${addExeLink ? this.renderMadeWithEXe() : ''}
                     found = html.includes(`rel="${lib.pattern}"`) || html.includes(`rel='${lib.pattern}'`);
                     break;
 
-                case 'data':
-                    // Look for data-pattern or data-pattern="..."
-                    found = html.includes(`data-${lib.pattern}`) || html.includes(`data-${lib.pattern}=`);
-                    break;
-
                 case 'regex':
                     // Use provided regex pattern (e.g., for exe-package:elp protocol)
                     found = (lib.pattern as RegExp).test(html);
@@ -1099,5 +1134,30 @@ ${addExeLink ? this.renderMadeWithEXe() : ''}
     escapeAttr(str: string): string {
         if (!str) return '';
         return String(str).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    /**
+     * Render detected libraries scripts and CSS
+     * @param detectedLibraries - List of detected library names
+     * @param basePath - Base path for URLs
+     * @returns HTML for library includes
+     */
+    private renderDetectedLibraries(detectedLibraries: string[], basePath: string): string {
+        let html = '';
+        for (const libName of detectedLibraries) {
+            const libPattern = LIBRARY_PATTERNS.find(p => p.name === libName);
+            if (!libPattern) continue;
+
+            const jsFiles = libPattern.files.filter(f => f.endsWith('.js'));
+            const cssFiles = libPattern.files.filter(f => f.endsWith('.css'));
+
+            for (const jsFile of jsFiles) {
+                html += `\n<script src="${basePath}libs/${jsFile}"> </script>`;
+            }
+            for (const cssFile of cssFiles) {
+                html += `\n<link rel="stylesheet" href="${basePath}libs/${cssFile}">`;
+            }
+        }
+        return html;
     }
 }

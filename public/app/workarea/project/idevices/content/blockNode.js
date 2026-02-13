@@ -118,6 +118,37 @@ export default class IdeviceBlockNode {
     }
 
     /**
+     * Get info about iDevices in this block that are locked by other users
+     * Used to warn before deleting a block containing iDevices being edited by others
+     * @returns {Array<{name: string, color: string}>} Array of unique locked user info objects
+     */
+    getLockedIdevicesInfo() {
+        if (!this.isYjsEnabled()) return [];
+
+        const lockedUsers = [];
+        const seenNames = new Set();
+        const myIdevices = this.idevices.filter(
+            (idevice) => idevice.blockId === this.blockId
+        );
+
+        for (const idevice of myIdevices) {
+            if (idevice.isLockedByOtherUser && idevice.isLockedByOtherUser()) {
+                const lockInfo = idevice.getLockInfo ? idevice.getLockInfo() : null;
+                const userName = lockInfo?.lockUserName || _('Another user');
+                if (!seenNames.has(userName)) {
+                    seenNames.add(userName);
+                    lockedUsers.push({
+                        name: userName,
+                        color: lockInfo?.lockUserColor || '#999',
+                    });
+                }
+            }
+        }
+
+        return lockedUsers;
+    }
+
+    /**
      * Load properties from Yjs
      * Updates local properties object with values from Yjs
      * Should be called before showing the properties modal to get latest values
@@ -320,8 +351,19 @@ export default class IdeviceBlockNode {
         let iconData = false;
         // Get icon id
         if (this.iconName) {
-            // Get theme icon
-            iconData = eXeLearning.app.themes.getThemeIcons()[this.iconName];
+            // Get theme icons object
+            const themeIcons = eXeLearning.app.themes.getThemeIcons() || {};
+            // First try direct lookup (iconName is the key in themeIcons)
+            iconData = themeIcons[this.iconName];
+            // If not found, search by icon.id or icon.value (same fallback as _syncBlockIcon)
+            if (!iconData) {
+                for (const icon of Object.values(themeIcons)) {
+                    if (icon.id === this.iconName || icon.value === this.iconName) {
+                        iconData = icon;
+                        break;
+                    }
+                }
+            }
             if (iconData) {
                 // Icon exists in actual theme
                 let newIconValue = this.makeIconValueElement(iconData);
@@ -390,7 +432,7 @@ export default class IdeviceBlockNode {
         this.blockNameElementText = document.createElement('h1');
         this.blockNameElementText.classList.add('box-title');
         this.blockNameElementText.classList.add('idevice-element-in-content');
-        this.blockNameElementText.innerHTML = this.blockName;
+        this.blockNameElementText.textContent = this.blockName || '';
 
         const btnEdit = document.createElement('button');
         btnEdit.classList.add(
@@ -407,7 +449,8 @@ export default class IdeviceBlockNode {
 
         btnEdit.appendChild(icon);
 
-        btnEdit.addEventListener('click', () => {
+        const startTitleEditing = () => {
+            if (this.blockNameElementText.hasAttribute('contenteditable')) return;
             // To review (see #579) if (eXeLearning.app.project.checkOpenIdevice()) return;
             eXeLearning.app.project
                 .isAvalaibleOdeComponent(this.blockId, null)
@@ -415,10 +458,12 @@ export default class IdeviceBlockNode {
                     if (response.responseMessage !== 'OK') {
                         eXeLearning.app.modals.alert.show({
                             title: _('iDevice error'),
-                            body: _(response.responseMessage),
-                            contentId: 'error',
-                        });
+                                body: _(response.responseMessage),
+                                contentId: 'error',
+                            });
                     } else {
+                        // Restore raw title text before editing (avoid editing rendered MathJax DOM).
+                        this.blockNameElementText.textContent = this.blockName || '';
                         this.blockNameElementText.setAttribute(
                             'contenteditable',
                             'true'
@@ -435,10 +480,12 @@ export default class IdeviceBlockNode {
 
                         // Sync title in real-time while typing via Yjs
                         const onInput = () => {
+                            const rawTitle = this.blockNameElementText.textContent.trim();
+                            this.blockName = rawTitle;
                             const binding = eXeLearning.app.project?._yjsBridge?.structureBinding;
                             if (binding) {
                                 binding.updateBlock(this.blockId, {
-                                    blockName: this.blockNameElementText.textContent.trim()
+                                    blockName: rawTitle
                                 });
                             }
                         };
@@ -447,13 +494,16 @@ export default class IdeviceBlockNode {
                         const finishEditing = () => {
                             if (finished) return;
                             finished = true;
+                            const finalTitle = this.blockNameElementText.textContent.trim();
                             this.blockNameElementText.removeAttribute(
                                 'contenteditable'
                             );
                             this.blockNameElementText.removeEventListener('input', onInput);
+                            this.blockNameElementText.removeEventListener('blur', finishEditing);
+                            this.blockNameElementText.removeEventListener('keydown', onKeydown);
                             btnEdit.style.display = '';
                             this.apiUpdateTitle(
-                                this.blockNameElementText.textContent.trim()
+                                finalTitle
                             );
                         };
                         const onKeydown = (e) => {
@@ -472,9 +522,15 @@ export default class IdeviceBlockNode {
                         );
                     }
                 });
-        });
+        };
+
+        btnEdit.addEventListener('click', startTitleEditing);
+        this.blockNameElementText.addEventListener('click', startTitleEditing);
         container.appendChild(this.blockNameElementText);
         container.appendChild(btnEdit);
+
+        // Typeset after the title is attached to the DOM and layout is stable.
+        requestAnimationFrame(() => this.renderBlockTitle());
 
         eXeLearning.app.common.initTooltips(container);
 
@@ -482,6 +538,36 @@ export default class IdeviceBlockNode {
         this.addBehaviourChangeIcon();
 
         return container;
+    }
+
+    /**
+     * Render block title from raw text and typeset LaTeX when present.
+     */
+    renderBlockTitle() {
+        if (!this.blockNameElementText) return;
+
+        const title = this.blockName || '';
+        this.blockNameElementText.textContent = title;
+
+        // Avoid unstable glyph scaling when typesetting detached nodes.
+        if (!this.blockNameElementText.isConnected) return;
+
+        if (title && /(?:\\\(|\\\[|\\begin\{)/.test(title)) {
+            if (typeof MathJax !== 'undefined' && MathJax.typesetPromise) {
+                const node = this.blockNameElementText;
+                const startup = MathJax.startup?.promise || Promise.resolve();
+                startup
+                    .then(() => {
+                        if (typeof MathJax.typesetClear === 'function') {
+                            MathJax.typesetClear([node]);
+                        }
+                        return MathJax.typesetPromise([node]);
+                    })
+                    .catch((err) => {
+                        Logger.log('[BlockNode] MathJax typeset error:', err);
+                    });
+            }
+        }
     }
 
     /**
@@ -508,10 +594,10 @@ export default class IdeviceBlockNode {
                 <span class="small-icon dots-menu-vertical-icon"></span>
             </button>
             <ul class="dropdown-menu button-action-block exe-advanced" aria-labelledby="dropdownMenuButton${id}">
-                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-properties${id}"><span class="small-icon settings-icon-green"></span>${_('Properties')}</button></li>
-                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-clone${id}"><span class="small-icon duplicate-icon-green"></span>${_('Clone')}</button></li>
-                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-move${id}"><span class="small-icon move-icon-green"></span>${_('Move to')}</button></li>
-                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-export${id}"><span class="small-icon download-icon-green"></span>${_('Export')}</button></li>
+                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-properties${id}"><span class="small-icon settings-icon-green"></span>${_('Box properties')}</button></li>
+                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-clone${id}"><span class="small-icon duplicate-icon-green"></span>${_('Clone box')}</button></li>
+                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-move${id}"><span class="small-icon move-icon-green"></span>${_('Move to page')}</button></li>
+                <li><button class="dropdown-item button-action-block" id="dropdownBlockMore-button-export${id}"><span class="small-icon download-icon-green"></span>${_('Export box')}</button></li>
                 <li><button class="dropdown-item button-action-block" id="deleteBlock${id}"><span class="small-icon delete-icon-red"></span><span>${_('Delete box')}</span></button></li>
              </ul>
         </div>`;
@@ -739,8 +825,33 @@ export default class IdeviceBlockNode {
                                 contentId: 'error',
                             });
                         } else {
-                            this.remove(true);
-                            eXeLearning.app.menus.menuStructure.menuStructureBehaviour.checkIfEmptyNode();
+                            const lockedUsers = this.getLockedIdevicesInfo();
+                            if (lockedUsers.length > 0) {
+                                const userNames = lockedUsers.map(u => `<strong class="text-primary">${u.name}</strong>`).join(', ');
+                                const warningText = lockedUsers.length === 1
+                                    ? _('An iDevice in this box is being edited by another user')
+                                    : _('iDevices in this box are being edited by other users');
+                                const modalBody = `<p><strong>${_('Warning')}:</strong> ${warningText}:</p>
+                                    <p>${userNames}</p>
+                                    <p>${_('Their changes may be lost if you delete this box.')}</p>
+                                    <p>${_('Do you want to delete this box?')}</p>`;
+
+                                eXeLearning.app.modals.confirm.show({
+                                    title: _('Delete box'),
+                                    contentId: 'delete-block-modal',
+                                    body: modalBody,
+                                    confirmButtonText: _('Delete'),
+                                    cancelButtonText: _('Cancel'),
+                                    focusCancelButton: true,
+                                    confirmExec: () => {
+                                        this.remove(true);
+                                        eXeLearning.app.menus.menuStructure.menuStructureBehaviour.checkIfEmptyNode();
+                                    },
+                                });
+                            } else {
+                                this.remove(true);
+                                eXeLearning.app.menus.menuStructure.menuStructureBehaviour.checkIfEmptyNode();
+                            }
                         }
                     });
             });
@@ -815,7 +926,7 @@ export default class IdeviceBlockNode {
                                 this.generateModalMoveToPageBody();
                             // Show modal
                             eXeLearning.app.modals.confirm.show({
-                                title: _('Move Block to page'),
+                                title: _('Move box to page'),
                                 body: bodyElement.innerHTML,
                                 contentId: 'modal-move-to-page',
                                 confirmButtonText: _('Move'),
@@ -971,7 +1082,7 @@ export default class IdeviceBlockNode {
             if (!result.success || !result.data || !result.filename) {
                 eXeLearning.app.modals.alert.show({
                     title: _('Download error'),
-                    body: result.error || _('Failed to export block'),
+                    body: result.error || _('Failed to export box'),
                     contentId: 'error',
                 });
                 return;
@@ -1285,7 +1396,7 @@ export default class IdeviceBlockNode {
         let params = ['odePagStructureSyncId', 'blockName'];
         // Save new title text
         this.blockName = title;
-        this.blockNameElementText.innerHTML = title;
+        this.renderBlockTitle();
         // Note: Yjs sync is handled by putSaveBlock -> apiCallManager
         // Do not sync here to avoid duplicate undo entries
         // If block exist save in bbdd

@@ -168,6 +168,18 @@ class YjsProjectBridge {
       Logger.log('[YjsProjectBridge] AssetWebSocketHandler initialized');
     }
 
+    // Set user info in awareness EARLY, before WebSocket connects
+    // This ensures correct user data is broadcast during the Yjs sync handshake,
+    // not placeholder { id: null, name: 'User' }
+    if (this.app?.user && this.documentManager) {
+      this.documentManager.setUserInfo({
+        id: this.app.user.id,
+        name: this.app.user.name || this.app.user.username,
+        email: this.app.user.email,
+        gravatarUrl: this.app.user.gravatarUrl,
+      });
+    }
+
     // NOW start the WebSocket connection - AFTER AssetWebSocketHandler is ready
     // This ensures JSON messages are properly intercepted and not sent to y-websocket
     if (!config.offline && this.documentManager?.wsProvider) {
@@ -886,9 +898,7 @@ class YjsProjectBridge {
       // Update block title if changed
       if (blockData.blockName !== undefined && blockNode.blockName !== blockData.blockName) {
         blockNode.blockName = blockData.blockName;
-        if (blockNode.blockNameElementText) {
-          blockNode.blockNameElementText.innerHTML = blockData.blockName;
-        }
+        this._syncBlockTitle(blockNode.blockNameElementText, blockData.blockName, blockNode);
       }
 
       // Update icon if changed
@@ -1348,7 +1358,7 @@ class YjsProjectBridge {
             // Sync title
             const blockName = blockMap.get('blockName');
             if (titleEl && blockName !== undefined && titleEl.textContent !== blockName) {
-              titleEl.textContent = blockName;
+              this._syncBlockTitle(titleEl, blockName);
               Logger.log(`[YjsProjectBridge] Synced block title: ${blockId} -> ${blockName}`);
             }
 
@@ -1366,6 +1376,7 @@ class YjsProjectBridge {
               // Update blockNode.blockName if needed
               if (blockName !== undefined && blockNode.blockName !== blockName) {
                 blockNode.blockName = blockName;
+                this._syncBlockTitle(titleEl || blockNode.blockNameElementText, blockName, blockNode);
                 Logger.log(`[YjsProjectBridge] Synced blockNode.blockName: ${blockId} -> ${blockName}`);
               }
 
@@ -1386,6 +1397,39 @@ class YjsProjectBridge {
         }
       }
     });
+  }
+
+  /**
+   * Sync a block title and render LaTeX when applicable.
+   * Prefer blockNode.renderBlockTitle() to keep raw LaTeX/edit state consistent.
+   * @param {HTMLElement|null} titleEl
+   * @param {string} blockName
+   * @param {Object|null} blockNode
+   */
+  _syncBlockTitle(titleEl, blockName, blockNode = null) {
+    if (blockNode?.renderBlockTitle) {
+      blockNode.renderBlockTitle();
+      return;
+    }
+
+    if (!titleEl) return;
+    titleEl.textContent = blockName || '';
+
+    if (!blockName || !/(?:\\\(|\\\[|\\begin\{)/.test(blockName)) return;
+    if (typeof MathJax === 'undefined' || !MathJax.typesetPromise) return;
+    if (Object.prototype.hasOwnProperty.call(titleEl, 'isConnected') && titleEl.isConnected === false) return;
+
+    const startup = MathJax.startup?.promise || Promise.resolve();
+    startup
+      .then(() => {
+        if (typeof MathJax.typesetClear === 'function') {
+          MathJax.typesetClear([titleEl]);
+        }
+        return MathJax.typesetPromise([titleEl]);
+      })
+      .catch((err) => {
+        Logger.log('[YjsProjectBridge] Block title MathJax typeset error:', err);
+      });
   }
 
   /**
@@ -2108,7 +2152,14 @@ class YjsProjectBridge {
           this.resourceFetcher,
           this.assetManager
         );
-        const result = await exporter.export();
+        
+        // Get Mermaid pre-renderer hook if available
+        const exportOptions = {};
+        if (window.MermaidPreRenderer) {
+          exportOptions.preRenderMermaid = window.MermaidPreRenderer.preRender.bind(window.MermaidPreRenderer);
+        }
+        
+        const result = await exporter.export(exportOptions);
         if (result.success && result.data) {
           // Use sanitized filename from exporter (lowercase, no accents, no special chars)
           const exportFilename = result.filename || 'export.elpx';
@@ -2498,9 +2549,9 @@ class YjsProjectBridge {
           return match ? match[1].trim() : '';
         };
 
-        config.name = getValue('name') || themeName;
+        config.name = themeName; // Use the Yjs key (sanitized dirName), NOT raw <name> tag
         config.displayName = getValue('name') || themeName;
-        config.title = getValue('name') || themeName;
+        config.title = getValue('title') || getValue('name') || themeName;
         config.version = getValue('version') || '1.0';
         config.author = getValue('author') || '';
         config.license = getValue('license') || '';
@@ -2837,6 +2888,15 @@ class YjsProjectBridge {
             if (themeData) {
               Logger.log(`[YjsProjectBridge] Collaborator added theme '${themeName}', loading...`);
               await this._loadUserThemeFromYjs(themeName, themeData);
+
+              // Refresh NavbarStyles UI so the new theme appears in the "Imported" tab
+              if (eXeLearning.app?.menus?.navbar?.styles) {
+                eXeLearning.app.menus.navbar.styles.updateThemes();
+                const stylesPanel = document.getElementById('stylessidenav');
+                if (stylesPanel?.classList.contains('active')) {
+                  eXeLearning.app.menus.navbar.styles.buildUserListThemes();
+                }
+              }
             }
           } else if (change.action === 'delete') {
             Logger.log(`[YjsProjectBridge] Theme '${themeName}' removed from Yjs`);
@@ -2845,6 +2905,15 @@ class YjsProjectBridge {
             if (this.resourceFetcher?.userThemeFiles) {
               this.resourceFetcher.userThemeFiles.delete(themeName);
               this.resourceFetcher.cache.delete(`theme:${themeName}`);
+            }
+
+            // Refresh NavbarStyles UI to reflect the removal
+            if (eXeLearning.app?.menus?.navbar?.styles) {
+              eXeLearning.app.menus.navbar.styles.updateThemes();
+              const stylesPanel = document.getElementById('stylessidenav');
+              if (stylesPanel?.classList.contains('active')) {
+                eXeLearning.app.menus.navbar.styles.buildUserListThemes();
+              }
             }
           }
         }
